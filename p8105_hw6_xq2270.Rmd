@@ -122,4 +122,91 @@ Across cities, most estimated odds ratios are below 1, suggesting that homicides
 
 # Problem 2
 
+```{r problem2, fig.width=8, fig.height=5}
+# Load and clean weather data
+data("weather_df")
+
+weather_clean =
+  weather_df |>
+  select(tmax, tmin, prcp) |>
+  drop_na()
+
+# Generate 5000 bootstrap samples and fit linear models
+set.seed(123)
+
+bootstrap_results =
+  weather_clean |>
+  modelr::bootstrap(n = 5000) |>
+  mutate(
+    models = map(
+      strap,
+      ~ lm(tmax ~ tmin + prcp, data = .x)
+    ),
+    r_squared = map_dbl(
+      models,
+      ~ broom::glance(.x) |> pull(r.squared)
+    ),
+    coefficients = map(models, broom::tidy)
+  ) |>
+  select(.id, r_squared, coefficients) |>
+  unnest(coefficients) |>
+  filter(term %in% c("tmin", "prcp")) |>
+  select(.id, r_squared, term, estimate) |>
+  pivot_wider(
+    names_from = term,
+    values_from = estimate
+  ) |>
+  mutate(beta_product = tmin * prcp) |>
+  select(.id, r_squared, beta_product)
+
+# Plot the bootstrap distribution of R-squared
+bootstrap_results |>
+  ggplot(aes(x = r_squared)) +
+  geom_density(fill = "steelblue", alpha = 0.5) +
+  labs(
+    title = "Bootstrap Distribution of R-squared",
+    x = "R-squared",
+    y = "Density"
+  ) +
+  theme_minimal()
+
+# Plot the bootstrap distribution of the coefficient product
+bootstrap_results |>
+  ggplot(aes(x = beta_product)) +
+  geom_density(fill = "steelblue", alpha = 0.5) +
+  labs(
+    title = "Bootstrap Distribution of Coefficient Product",
+    x = "Beta1 * Beta2",
+    y = "Density"
+  ) +
+  theme_minimal()
+
+# Calculate 95% bootstrap confidence intervals
+bootstrap_ci =
+  bootstrap_results |>
+  pivot_longer(
+    cols = c(r_squared, beta_product),
+    names_to = "statistic",
+    values_to = "estimate"
+  ) |>
+  group_by(statistic) |>
+  summarize(
+    mean_estimate = mean(estimate),
+    lower_ci = quantile(estimate, 0.025),
+    upper_ci = quantile(estimate, 0.975),
+    .groups = "drop"
+  )
+
+bootstrap_ci |>
+  knitr::kable(
+    digits = 4,
+    col.names = c(
+      "Statistic",
+      "Mean Estimate",
+      "Lower 95% CI",
+      "Upper 95% CI"
+    )
+  )
+```
+
 # Problem 3
